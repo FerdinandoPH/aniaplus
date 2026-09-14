@@ -8,10 +8,13 @@ import {
   isFinalForm,
   isSpecial,
   MAX_SPECIES,
+  sleepMoves,
   moveNames as moveNamesFn,
   needsDamagingMove,
   PBR_LEVEL,
   speciesNames as speciesNamesFn,
+  STRUGGLE_MOVE,
+  unreliableSleepMoves,
 } from '../src/data/index.ts';
 import { canLearn, getEncounterMoves, getLegalMovepool } from '../src/gen/learn.ts';
 import { DEFAULT_OPTIONS, generatePass, generatePasses, type RandomOptions } from '../src/gen/random.ts';
@@ -253,7 +256,7 @@ describe('generación aleatoria', () => {
   });
 
   test('"solo formas finales" no saca ninguna fase intermedia', () => {
-    const options: RandomOptions = { ...DEFAULT_OPTIONS, onlyFinalForms: true, atLeastOneLegendary: true };
+    const options: RandomOptions = { ...DEFAULT_OPTIONS, onlyFinalForms: true, minLegendaries: 1 };
     const evolucionables: string[] = [];
     for (const seed of seeds) {
       for (const pass of generatePasses(30, options, seed)) {
@@ -283,12 +286,91 @@ describe('generación aleatoria', () => {
     }
   });
 
-  test('el modo "al menos un legendario" siempre coloca uno', () => {
-    const options: RandomOptions = { ...DEFAULT_OPTIONS, atLeastOneLegendary: true };
-    for (const seed of seeds) {
-      for (const pass of generatePasses(30, options, seed)) {
-        expect(pass.pokemon.some((pk) => isSpecial(pk.species))).toBe(true);
+  test('el rango de legendarios se respeta por los dos extremos', () => {
+    const casos: [number, number][] = [[1, 6], [3, 6], [0, 0], [2, 2], [6, 6]];
+    for (const [min, max] of casos) {
+      const options: RandomOptions = { ...DEFAULT_OPTIONS, minLegendaries: min, maxLegendaries: max };
+      for (const seed of seeds) {
+        for (const pass of generatePasses(30, options, seed)) {
+          const especiales = pass.pokemon.filter((pk) => isSpecial(pk.species)).length;
+          expect(especiales).toBeGreaterThanOrEqual(min);
+          expect(especiales).toBeLessThanOrEqual(max);
+          expect(new Set(pass.pokemon.map((pk) => pk.species)).size).toBe(6);
+        }
       }
+    }
+  });
+
+  test('el rango convive con "solo formas finales"', () => {
+    const options: RandomOptions = { ...DEFAULT_OPTIONS, onlyFinalForms: true, minLegendaries: 4, maxLegendaries: 4 };
+    for (const pass of generatePasses(30, options, 7)) {
+      expect(pass.pokemon.filter((pk) => isSpecial(pk.species))).toHaveLength(4);
+      expect(pass.pokemon.every((pk) => isFinalForm(pk.species))).toBe(true);
+    }
+  });
+
+  test('un máximo por debajo del mínimo no rompe nada: manda el mínimo', () => {
+    const options: RandomOptions = { ...DEFAULT_OPTIONS, minLegendaries: 3, maxLegendaries: 1 };
+    for (const pass of generatePasses(20, options, 11)) {
+      expect(pass.pokemon.filter((pk) => isSpecial(pk.species))).toHaveLength(3);
+    }
+  });
+
+  test('el rango por defecto no cambia lo que daba una semilla', () => {
+    // 0-6 tiene que consumir el Rng igual que el sorteo de siempre, o las semillas viejas dejan
+    // de reproducir sus lotes.
+    const a = generatePasses(5, DEFAULT_OPTIONS, 2024);
+    const b = generatePasses(5, { ...DEFAULT_OPTIONS, minLegendaries: 0, maxLegendaries: 6 }, 2024);
+    expect(a).toEqual(b);
+  });
+
+  test('Combate nunca sale sorteado, ni siquiera como ataque garantizado', () => {
+    const options: RandomOptions = { ...DEFAULT_OPTIONS, moves: 'todo-vale', damaging: 'dos', sameTypeMove: true };
+    for (const seed of [...seeds, 7, 8, 9, 555]) {
+      for (const pass of generatePasses(50, options, seed)) {
+        for (const pk of pass.pokemon) expect(pk.moves).not.toContain(STRUGGLE_MOVE);
+      }
+    }
+  });
+
+  test('"ningún movimiento de sueño" no deja ninguno', () => {
+    for (const moves of ['legales', 'todo-vale'] as const) {
+      const options: RandomOptions = { ...DEFAULT_OPTIONS, moves, sleep: 'ninguno' };
+      for (const seed of seeds) {
+        for (const pass of generatePasses(50, options, seed)) {
+          for (const pk of pass.pokemon) {
+            for (const move of pk.moves) expect(sleepMoves.has(move)).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  test('"solo los de 55" deja pasar Canto, Silbato y Brecha Negra y ningún otro', () => {
+    const vistos = new Set<number>();
+    for (const moves of ['legales', 'todo-vale'] as const) {
+      const options: RandomOptions = { ...DEFAULT_OPTIONS, moves, sleep: 'poco-fiables' };
+      for (const seed of seeds) {
+        for (const pass of generatePasses(50, options, seed)) {
+          for (const pk of pass.pokemon) {
+            for (const move of pk.moves) {
+              if (!sleepMoves.has(move)) continue;
+              expect(unreliableSleepMoves.has(move)).toBe(true);
+              vistos.add(move);
+            }
+          }
+        }
+      }
+    }
+    // Y que la opción no sea un "ninguno" encubierto: los tres permitidos tienen que aparecer.
+    expect([...vistos].sort((a, b) => a - b)).toEqual([...unreliableSleepMoves].sort((a, b) => a - b));
+  });
+
+  test('la restricción de sueño no toca el modo "recomendados"', () => {
+    const sin = generatePasses(10, { ...DEFAULT_OPTIONS, moves: 'recomendados' }, 55);
+    for (const sleep of ['poco-fiables', 'ninguno'] as const) {
+      const con = generatePasses(10, { ...DEFAULT_OPTIONS, moves: 'recomendados', sleep }, 55);
+      expect(con).toEqual(sin);
     }
   });
 

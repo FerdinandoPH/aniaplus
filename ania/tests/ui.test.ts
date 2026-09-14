@@ -492,9 +492,25 @@ describe('generador', () => {
   test('presenta todas las opciones del enunciado', () => {
     const node = renderGenerator();
     const text = node.textContent ?? '';
-    for (const expected of ['Recomendados', 'Legales', 'Todo vale', 'Al menos un legendario', 'Modo secreto', 'Semilla']) {
+    for (const expected of ['Recomendados', 'Legales', 'Todo vale', 'Legendarios por pase', 'Modo secreto', 'Semilla']) {
       expect(text, expected).toContain(expected);
     }
+  });
+
+  test('el selector de sueño solo sale cuando los movimientos se sortean', () => {
+    // Por defecto los movimientos son los recomendados: ahí no hay nada que restringir.
+    expect(renderGenerator().textContent ?? '').not.toContain('Movimientos que duerman');
+
+    const node = renderGenerator();
+    const moves = node.querySelector('select') as HTMLSelectElement;
+    const pick = (value: string): string => {
+      moves.value = value;
+      moves.dispatchEvent(new Event('change'));
+      return renderGenerator().textContent ?? '';
+    };
+    expect(pick('todo-vale')).toContain('Movimientos que duerman');
+    // Las opciones del formulario viven en el módulo: se deja como estaba para el resto de tests.
+    expect(pick('recomendados')).not.toContain('Movimientos que duerman');
   });
 
   test('la vista previa muestra seis Pokémon', () => {

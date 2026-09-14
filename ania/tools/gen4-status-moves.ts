@@ -65,3 +65,20 @@ export const NO_DAMAGE_REQUIRED_SPECIES = [
   360, // Wynaut
   235, // Smeargle — Esquema copia cualquier cosa
 ] as const;
+
+/**
+ * Movimientos que duermen al rival, partidos por lo fiables que son.
+ *
+ * Van aquí y no en el extractor por lo mismo que la lista de arriba: la precisión de un
+ * movimiento no está ni en PKHeX ni en ningún sitio legible del disco, así que hay que escribirla
+ * a mano. Indexados por nombre en inglés, el extractor los resuelve y falla si alguno no existe.
+ *
+ * Descanso no está en ninguno de los dos grupos: el sueño es del propio Pokémon y el movimiento
+ * es de curación, no una forma de dormir al rival.
+ */
+export const GEN4_SLEEP_MOVES = {
+  /** Los de 55 de precisión, más Brecha Negra, que pasa por ser la seña de Darkrai. */
+  unreliable: ['Sing', 'Grass Whistle', 'Dark Void'],
+  /** Los que sí funcionan, y Bostezo, que directamente no puede fallar. */
+  reliable: ['Hypnosis', 'Sleep Powder', 'Lovely Kiss', 'Spore', 'Yawn'],
+} as const;

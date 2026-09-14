@@ -10,7 +10,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openBinLinker16, openBinLinker32 } from './binlinker.ts';
-import { GEN4_STATUS_MOVES, NO_DAMAGE_REQUIRED_SPECIES } from './gen4-status-moves.ts';
+import { GEN4_SLEEP_MOVES, GEN4_STATUS_MOVES, NO_DAMAGE_REQUIRED_SPECIES } from './gen4-status-moves.ts';
 import {
   makeMoveResolver,
   parseArray,
@@ -377,9 +377,36 @@ check(
   `sin duplicados en la lista de estado (${statusMoves.length} movimientos)`,
 );
 statusMoves.sort((a, b) => a - b);
+
+// Los que duermen al rival, para la opción que limita el sueño en los pases aleatorios. Misma
+// resolución por nombre: una errata revienta aquí en vez de convertirse en un ID equivocado.
+const resolveMoves = (group: string, names: readonly string[]): number[] => {
+  const ids: number[] = [];
+  const missing: string[] = [];
+  for (const name of names) {
+    const id = idByName.get(name);
+    if (id === undefined || id === 0) missing.push(name);
+    else ids.push(id);
+  }
+  check(missing.length === 0, `nombres de sueño ${group} válidos${missing.length ? `: faltan ${missing.join(', ')}` : ''}`);
+  return ids.sort((a, b) => a - b);
+};
+const sleep = {
+  unreliable: resolveMoves('poco fiables', GEN4_SLEEP_MOVES.unreliable),
+  reliable: resolveMoves('fiables', GEN4_SLEEP_MOVES.reliable),
+};
+// Todos duermen sin hacer daño, así que tienen que estar también en la lista de estado; si alguno
+// dejara de estarlo sería un fallo de una de las dos listas.
+const statusSet = new Set(statusMoves);
+check(
+  [...sleep.unreliable, ...sleep.reliable].every((id) => statusSet.has(id)),
+  `los ${sleep.unreliable.length + sleep.reliable.length} movimientos de sueño son de estado`,
+);
+
 write('statusmoves.json', {
   status: statusMoves,
   noDamageRequired: [...NO_DAMAGE_REQUIRED_SPECIES],
+  sleep,
 });
 
 // ---------------------------------------------------------------- experiencia

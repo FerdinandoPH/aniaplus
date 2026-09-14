@@ -14,11 +14,13 @@ import {
   isFinalForm,
   isSpecial,
   type Lang,
-  MAX_MOVE,
   moveNames,
   needsDamagingMove,
   PBR_LEVEL,
+  selectableMoves,
+  sleepMoves,
   specialSpecies,
+  unreliableSleepMoves,
 } from '../data/index.ts';
 import { getEncounterMoves, getLegalMovepool } from './learn.ts';
 import { Rng } from './rng.ts';
@@ -31,6 +33,11 @@ export type IvMode = 'perfectos' | 'aleatorios';
 export type EvMode = 'aleatorios' | 'equitativos';
 export type AbilityMode = 'legal' | 'aleatoria';
 export type ItemMode = 'ninguno' | 'aleatorio';
+/** Cuánto sueño se le tolera a un equipo sorteado. */
+export type SleepMode = 'sin-restriccion' | 'poco-fiables' | 'ninguno';
+
+/** Los seis Pokémon de un pase: también el tope de legendarios que se puede pedir. */
+export const TEAM_SIZE = 6;
 
 export interface RandomOptions {
   moves: MoveMode;
@@ -47,6 +54,15 @@ export interface RandomOptions {
    * que un movepool legal ya tira por sí solo hacia los tipos de la especie.
    */
   sameTypeMove: boolean;
+  /**
+   * Hasta dónde se permiten los movimientos que duermen al rival. Con "poco fiables" solo
+   * sobreviven los de 55 de precisión —Canto y Silbato— más Brecha Negra, que se deja pasar por
+   * ser la seña de Darkrai; con "ninguno" no queda ninguno. Descanso nunca entra: ahí el que se
+   * duerme es el propio Pokémon y el movimiento es de curación.
+   *
+   * No afecta al modo "recomendados", que copia el set que el juego pondría a nivel 50.
+   */
+  sleep: SleepMode;
   ivs: IvMode;
   /**
    * Los EV siempre suman 510: la duda es cómo. Aleatorios da Pokémon especializados al azar;
@@ -56,8 +72,13 @@ export interface RandomOptions {
   evs: EvMode;
   ability: AbilityMode;
   item: ItemMode;
-  /** Obliga a que al menos un Pokémon del pase sea legendario o mítico. */
-  atLeastOneLegendary: boolean;
+  /**
+   * Cuántos legendarios, sublegendarios o míticos lleva el pase. El mínimo se coloca antes de
+   * rellenar el equipo y el máximo saca a los especiales del saco en cuanto se alcanza, así que
+   * 0 y 6 son "que salga lo que salga".
+   */
+  minLegendaries: number;
+  maxLegendaries: number;
   /**
    * Sortea solo últimas fases. No excluye a los Pokémon sin línea evolutiva: la pregunta es si le
    * queda algo por delante, así que Tauros o Mew entran igual que Charizard. A nivel 50, una fase
@@ -80,11 +101,13 @@ export const DEFAULT_OPTIONS: RandomOptions = {
   moves: 'recomendados',
   damaging: 'uno',
   sameTypeMove: false,
+  sleep: 'sin-restriccion',
   ivs: 'perfectos',
   evs: 'aleatorios',
   ability: 'legal',
   item: 'ninguno',
-  atLeastOneLegendary: false,
+  minLegendaries: 0,
+  maxLegendaries: TEAM_SIZE,
   onlyFinalForms: false,
   secret: false,
   chaosName: false,
@@ -179,6 +202,19 @@ function ensureSameType(rng: Rng, chosen: number[], pool: readonly number[], typ
 }
 
 /**
+ * Quita del saco los movimientos de sueño que el modo no admita.
+ *
+ * Si no quedara nada —hoy no le pasa a ninguna especie, pero el generador no puede depender de
+ * eso— se devuelve el saco entero: un equipo con un movimiento de más vale más que ninguno.
+ */
+function filterSleep(pool: readonly number[], sleep: SleepMode): readonly number[] {
+  if (sleep === 'sin-restriccion') return pool;
+  const kept = pool.filter((move) =>
+    !sleepMoves.has(move) || (sleep === 'poco-fiables' && unreliableSleepMoves.has(move)));
+  return kept.length > 0 ? kept : pool;
+}
+
+/**
  * Elige cuatro movimientos garantizando, si la especie lo requiere, el mínimo de ofensivos pedido.
  *
  * En el modo "legales" el movepool puede no tener ningún movimiento ofensivo (pasa con algunas
@@ -192,6 +228,7 @@ function pickMoves(
   mode: MoveMode,
   damaging: DamagingMode,
   sameType: boolean,
+  sleep: SleepMode,
 ): number[] {
   if (mode === 'recomendados') {
     return getEncounterMoves(species, form, PBR_LEVEL);
@@ -200,20 +237,24 @@ function pickMoves(
   const pool =
     mode === 'legales'
       ? [...getLegalMovepool(species, form, { level: PBR_LEVEL })]
-      : Array.from({ length: MAX_MOVE }, (_, i) => i + 1);
+      : selectableMoves;
 
   if (pool.length === 0) return getEncounterMoves(species, form, PBR_LEVEL);
 
-  const chosen = rng.sample(pool, 4);
+  // El sueño se quita del saco y no de los cuatro elegidos: así `ensureDamaging` y `ensureSameType`,
+  // que sortean de este mismo saco, tampoco pueden volver a meterlo por detrás.
+  const allowed = filterSleep(pool, sleep);
+
+  const chosen = rng.sample(allowed, 4);
   while (chosen.length < 4) chosen.push(0);
 
   if (needsDamagingMove(species)) {
-    ensureDamaging(rng, chosen, pool, damaging === 'dos' ? 2 : 1);
+    ensureDamaging(rng, chosen, allowed, damaging === 'dos' ? 2 : 1);
   }
   // Después de los ataques, y no antes: al revés, `ensureDamaging` podría pisar el movimiento de
   // su tipo si resultara ser de estado.
   if (mode === 'todo-vale' && sameType) {
-    ensureSameType(rng, chosen, pool, getPersonal(species, form).types);
+    ensureSameType(rng, chosen, allowed, getPersonal(species, form).types);
   }
   return chosen;
 }
@@ -238,7 +279,7 @@ export function generatePokemon(rng: Rng, options: RandomOptions, species?: numb
     species: chosen,
     form,
     level: PBR_LEVEL,
-    moves: pickMoves(rng, chosen, form, options.moves, options.damaging, options.sameTypeMove),
+    moves: pickMoves(rng, chosen, form, options.moves, options.damaging, options.sameTypeMove, options.sleep),
     ability: ability ?? info.abilities[0]!,
     heldItem: options.item === 'aleatorio' ? rng.pick(heldItems) : 0,
     evs: options.evs === 'equitativos' ? evenEvs() : randomEvs(rng),
@@ -255,19 +296,37 @@ export interface RandomPass {
   secret: boolean;
 }
 
+/** Recorta un número al rango pedido, para que un valor absurdo en las opciones no rompa el sorteo. */
+const clamp = (value: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, Math.round(value) || 0));
+
 export function generatePass(rng: Rng, options: RandomOptions = DEFAULT_OPTIONS): RandomPass {
   const species: number[] = [];
   const pool = options.onlyFinalForms ? finalFormSpecies : allSpecies;
 
-  if (options.atLeastOneLegendary) {
+  const min = clamp(options.minLegendaries, 0, TEAM_SIZE);
+  // Un máximo por debajo del mínimo es un formulario a medio tocar, no una petición: manda el mínimo.
+  const max = clamp(options.maxLegendaries, min, TEAM_SIZE);
+
+  if (min > 0) {
     // Hoy ningún legendario evoluciona, así que el filtro no quita nada; está para que las dos
     // reglas no puedan contradecirse si algún día cambian los datos.
     const specials = options.onlyFinalForms ? specialSpecies.filter(isFinalForm) : specialSpecies;
-    species.push(rng.pick(specials));
+    species.push(...rng.sample(specials, min));
   }
-  while (species.length < 6) {
-    const candidate = rng.pick(pool);
-    if (!species.includes(candidate)) species.push(candidate);
+
+  /*
+   * El tope se aplica al relleno: mientras quepan especiales se sortea del saco entero, y en cuanto
+   * se alcanza el máximo se pasa a uno sin ellos. Con 0-6 el saco recortado es el mismo de siempre
+   * y no se llega a usar, así que una semilla antigua sigue dando exactamente el mismo lote.
+   */
+  const withoutSpecials = max >= TEAM_SIZE ? pool : pool.filter((s) => !isSpecial(s));
+  let placed = species.length;
+  while (species.length < TEAM_SIZE) {
+    const candidate = rng.pick(placed >= max ? withoutSpecials : pool);
+    if (species.includes(candidate)) continue;
+    species.push(candidate);
+    if (isSpecial(candidate)) placed++;
   }
 
   return {

@@ -4,7 +4,7 @@
 import { BattlePass, TRAINER_MODELS } from '../core/pass.ts';
 import { speciesNames } from '../data/index.ts';
 import { buildBK4 } from '../gen/build.ts';
-import { DEFAULT_OPTIONS, generatePass, type RandomOptions } from '../gen/random.ts';
+import { DEFAULT_OPTIONS, generatePass, type RandomOptions, TEAM_SIZE } from '../gen/random.ts';
 import { Rng } from '../gen/rng.ts';
 import { randomWord } from '../gen/words.ts';
 import { MAX_STORED_PASSES } from '../storage/db.ts';
@@ -124,6 +124,50 @@ function optionField<K extends keyof RandomOptions>(
   );
 }
 
+/** Claves de opción que llevan un número. */
+type NumberOption = { [K in keyof RandomOptions]: RandomOptions[K] extends number ? K : never }[keyof RandomOptions];
+
+/**
+ * Rango de legendarios: dos desplegables de 0 a 6 que no se pueden cruzar.
+ *
+ * Tocar uno arrastra al otro en vez de rechazar el cambio —subir el mínimo por encima del máximo
+ * sube el máximo, y bajar el máximo por debajo del mínimo lo baja—, que es lo que uno espera al
+ * arrastrar los dos extremos de un rango.
+ */
+function rangeField(
+  label: string,
+  ends: readonly [{ key: NumberOption; label: string }, { key: NumberOption; label: string }],
+  limit: number,
+  hint: string,
+): HTMLElement {
+  const [min, max] = ends;
+  const choices = Array.from({ length: limit + 1 }, (_, i) => ({ value: i, label: String(i) }));
+  const setter = (key: NumberOption, other: NumberOption, keepAbove: boolean) => (value: string) => {
+    const picked = Number(value);
+    const paired = options[other];
+    options = {
+      ...options,
+      [key]: picked,
+      [other]: keepAbove ? Math.max(paired, picked) : Math.min(paired, picked),
+    };
+    update({});
+  };
+  return el('div', { class: 'field' },
+    el('label', {}, label),
+    el('div', { class: 'grid2' },
+      el('div', { class: 'field' },
+        el('label', {}, min.label),
+        select(choices, options[min.key], setter(min.key, max.key, true)),
+      ),
+      el('div', { class: 'field' },
+        el('label', {}, max.label),
+        select(choices, options[max.key], setter(max.key, min.key, false)),
+      ),
+    ),
+    el('p', { class: 'small muted', style: 'margin:4px 0 0' }, hint),
+  );
+}
+
 /** Claves de opción que son un sí o un no. */
 type BooleanOption = { [K in keyof RandomOptions]: RandomOptions[K] extends boolean ? K : never }[keyof RandomOptions];
 
@@ -211,6 +255,15 @@ export function renderGenerator(): HTMLElement {
             { value: 'uno', label: t('generator.damaging.one') },
             { value: 'dos', label: t('generator.damaging.two') },
           ], t('generator.damaging.hint')),
+      // Mismo motivo que arriba: en "recomendados" los movimientos son los que el juego pondría de
+      // verdad a nivel 50, y ahí no se toca ninguno.
+      options.moves === 'recomendados'
+        ? null
+        : optionField(t('generator.sleep'), 'sleep', [
+            { value: 'sin-restriccion', label: t('generator.sleep.any') },
+            { value: 'poco-fiables', label: t('generator.sleep.unreliable') },
+            { value: 'ninguno', label: t('generator.sleep.none') },
+          ], t('generator.sleep.hint')),
       // Solo en el azar completo: con un movepool legal la especie ya tiende a sus propios tipos,
       // pero sacando del saco entero de Gen 4 lo raro es que lleve algo suyo.
       options.moves === 'todo-vale'
@@ -237,7 +290,10 @@ export function renderGenerator(): HTMLElement {
 
     el('section', { class: 'card' },
       el('h2', {}, t('generator.rules')),
-      toggle(t('generator.atLeastOneLegendary'), 'atLeastOneLegendary', t('generator.atLeastOneLegendary.hint')),
+      rangeField(t('generator.legendaries'), [
+        { key: 'minLegendaries', label: t('generator.legendaries.min') },
+        { key: 'maxLegendaries', label: t('generator.legendaries.max') },
+      ], TEAM_SIZE, t('generator.legendaries.hint')),
       toggle(t('generator.onlyFinalForms'), 'onlyFinalForms', t('generator.onlyFinalForms.hint')),
       toggle(t('generator.secret'), 'secret', t('generator.secret.hint')),
       toggle(t('generator.chaosName'), 'chaosName', t('generator.chaosName.hint')),

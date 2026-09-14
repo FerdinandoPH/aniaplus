@@ -58,6 +58,11 @@ export const MAX_SPECIES = 493;
 export const MAX_MOVE = 467;
 export const MAX_ABILITY = 123;
 export const MAX_ITEM = 536;
+/**
+ * Forcejeo, que en el juego se llama **Combate**. No es un movimiento que se pueda llevar: es lo
+ * que el Pokémon hace cuando se queda sin PP en todos los demás, así que nunca se sortea.
+ */
+export const STRUGGLE_MOVE = 165;
 /** Nivel fijo de todos los Pokémon en los pases de PBR. */
 export const PBR_LEVEL = 50;
 
@@ -140,6 +145,15 @@ export const specialTutors = specialTutorsJson as {
 
 const statusMoveSet = new Set((statusMovesJson as { status: number[] }).status);
 const noDamageRequiredSet = new Set((statusMovesJson as { noDamageRequired: number[] }).noDamageRequired);
+const sleepJson = (statusMovesJson as { sleep: { unreliable: number[]; reliable: number[] } }).sleep;
+
+/**
+ * Los movimientos de sueño con los que el generador transige cuando se le pide moderación: los de
+ * 55 de precisión y Brecha Negra, que se cuela por ser la seña de Darkrai. Ver `GEN4_SLEEP_MOVES`.
+ */
+export const unreliableSleepMoves: ReadonlySet<number> = new Set(sleepJson.unreliable);
+/** Todo lo que duerme al rival. Descanso no cuenta: ahí el sueño es del propio Pokémon. */
+export const sleepMoves: ReadonlySet<number> = new Set([...sleepJson.unreliable, ...sleepJson.reliable]);
 
 export const legendary = new Set(categoriesJson.legendary);
 export const subLegendary = new Set(categoriesJson.subLegendary);
@@ -210,6 +224,10 @@ export function evolutionChain(species: number): number[] {
   }
   return chain;
 }
+
+/** El saco entero de movimientos de Gen 4 del que se puede sortear uno, sin Combate. */
+export const selectableMoves: number[] =
+  Array.from({ length: MAX_MOVE }, (_, i) => i + 1).filter((move) => move !== STRUGGLE_MOVE);
 
 /** Todas las especies válidas de Gen 4 (1..493). */
 export const allSpecies: number[] = Array.from({ length: MAX_SPECIES }, (_, i) => i + 1);

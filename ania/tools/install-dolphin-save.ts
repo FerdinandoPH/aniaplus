@@ -118,7 +118,7 @@ if (process.argv.includes('--modify')) {
 if (process.argv.includes('--random')) {
   const save = PbrSave.load(raw);
   const rng = new Rng(2026);
-  const [generated] = generatePasses(1, { ...DEFAULT_OPTIONS, moves: 'legales', atLeastOneLegendary: true, item: 'aleatorio' }, 2026);
+  const [generated] = generatePasses(1, { ...DEFAULT_OPTIONS, moves: 'legales', minLegendaries: 1, item: 'aleatorio' }, 2026);
 
   // Se escribe en los cuatro perfiles para no depender de cuál cargue el juego al arrancar.
   for (let slot = 0; slot < 4; slot++) {
