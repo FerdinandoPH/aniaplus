@@ -17,7 +17,10 @@ import {
   unreliableSleepMoves,
 } from '../src/data/index.ts';
 import { canLearn, getEncounterMoves, getLegalMovepool } from '../src/gen/learn.ts';
-import { DEFAULT_OPTIONS, generatePass, generatePasses, type RandomOptions } from '../src/gen/random.ts';
+import {
+  cheatedMoves, DEFAULT_OPTIONS, generatePass, generatePasses, generatePokemon,
+  type RandomOptions, usefulHeldItems, worstStatsAllSpecies,
+} from '../src/gen/random.ts';
 import { Rng } from '../src/gen/rng.ts';
 import { describeMoveDatabase, PBR_DATABASE, PKHEX_MOVES_EN } from './fixtures.ts';
 import { validatePokemon } from '../src/gen/validate.ts';
@@ -247,6 +250,20 @@ describe('generación aleatoria', () => {
     }
   });
 
+  test('nunca se llevan a la vez Autodestrucción y Explosión', () => {
+    const AUTODESTRUCCION = 120;
+    const EXPLOSION = 153;
+    const options: RandomOptions = { ...DEFAULT_OPTIONS, moves: 'todo-vale' };
+    for (const seed of seeds) {
+      for (const pass of generatePasses(30, options, seed)) {
+        for (const pk of pass.pokemon) {
+          const tiene = (move: number): boolean => pk.moves.includes(move);
+          expect(tiene(AUTODESTRUCCION) && tiene(EXPLOSION)).toBe(false);
+        }
+      }
+    }
+  });
+
   test('la opción no toca los otros dos modos de movimientos', () => {
     for (const moves of ['recomendados', 'legales'] as const) {
       const sin = generatePasses(10, { ...DEFAULT_OPTIONS, moves }, 55);
@@ -420,6 +437,69 @@ describe('generación aleatoria', () => {
 
     const aleatorio = generatePasses(10, { ...DEFAULT_OPTIONS, item: 'aleatorio' }, 5);
     expect(aleatorio.every((p) => p.pokemon.every((pk) => pk.heldItem > 0))).toBe(true);
+
+    const util = generatePasses(10, { ...DEFAULT_OPTIONS, item: 'aleatorio-util' }, 5);
+    expect(util.every((p) => p.pokemon.every((pk) => pk.heldItem > 0 && usefulHeldItems.includes(pk.heldItem)))).toBe(true);
+  });
+});
+
+describe('movesets "chetados" para el 10% con peores estadísticas', () => {
+  const bst = (species: number): number =>
+    getPersonal(species).stats.reduce((total, stat) => total + stat, 0);
+  const byBst = [...allSpecies].sort((a, b) => bst(a) - bst(b));
+  const weakest = byBst[0]!;
+  const strongest = byBst[byBst.length - 1]!;
+
+  test('cheatedMoves no está vacío y solo trae movimientos del saco de Gen 4', () => {
+    expect(cheatedMoves.length).toBeGreaterThan(0);
+    expect(new Set(cheatedMoves).size).toBe(cheatedMoves.length);
+    for (const move of cheatedMoves) {
+      expect(move).toBeGreaterThan(0);
+      expect(move).not.toBe(STRUGGLE_MOVE);
+    }
+  });
+
+  test('el 10% con peores estadísticas es, en efecto, un décimo de las especies', () => {
+    expect(worstStatsAllSpecies.size).toBe(Math.ceil(allSpecies.length * 0.1));
+    expect(worstStatsAllSpecies.has(weakest)).toBe(true);
+    expect(worstStatsAllSpecies.has(strongest)).toBe(false);
+  });
+
+  test('solo la especie con peor BST puede salir "chetada", y solo a veces', () => {
+    const options: RandomOptions = { ...DEFAULT_OPTIONS, moves: 'todo-vale' };
+    const trials = 400;
+    const isCheated = (moves: number[]): boolean => moves.every((m) => cheatedMoves.includes(m));
+
+    let weakCheats = 0;
+    let strongCheats = 0;
+    for (let i = 0; i < trials; i++) {
+      const weak = generatePokemon(new Rng(i * 7919 + 1), options, weakest);
+      if (isCheated(weak.moves)) weakCheats++;
+      const strong = generatePokemon(new Rng(i * 7919 + 2), options, strongest);
+      if (isCheated(strong.moves)) strongCheats++;
+    }
+
+    // ~15% para la más débil de todas; para la más fuerte, que ni siquiera entra en el sorteo, solo
+    // la coincidencia de que un saco sin restricciones caiga entero dentro del saco chetado por azar.
+    expect(weakCheats).toBeGreaterThan(trials * 0.08);
+    expect(weakCheats).toBeLessThan(trials * 0.25);
+    expect(strongCheats).toBeLessThan(trials * 0.05);
+  });
+
+  test('los modos "recomendados" y "legales" no usan el saco chetado', () => {
+    const isCheated = (moves: number[]): boolean => moves.every((m) => cheatedMoves.includes(m));
+    for (const moves of ['recomendados', 'legales'] as const) {
+      const options: RandomOptions = { ...DEFAULT_OPTIONS, moves };
+      let cheats = 0;
+      const trials = 200;
+      for (let i = 0; i < trials; i++) {
+        const pk = generatePokemon(new Rng(i * 104729 + 3), options, weakest);
+        if (isCheated(pk.moves)) cheats++;
+      }
+      // Con estos modos el saco no cambia nunca: lo que salga coincidiendo entero con el saco
+      // chetado es azar (movepools pequeños de por sí), no la función que activa el saco.
+      expect(cheats).toBeLessThan(trials * 0.05);
+    }
   });
 });
 

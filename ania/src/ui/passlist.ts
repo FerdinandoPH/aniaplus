@@ -9,7 +9,7 @@ import { unpackPasses } from '../storage/passfile.ts';
 import { confirmDialog, el, toast } from './dom.ts';
 import { t } from './i18n.ts';
 import { sprite } from './sprite.ts';
-import { contentLang, currentLang, makeEntry, passOf, persist, refreshStored, remove, state, toggleSelected, update } from './state.ts';
+import { contentLang, currentLang, makeEntry, passOf, persist, refreshStored, remove, state, store, toggleSelected, update } from './state.ts';
 import type { StoredPass } from '../storage/db.ts';
 
 function teamPreview(entry: StoredPass): HTMLElement {
@@ -154,6 +154,21 @@ async function deleteSelected(): Promise<void> {
   toast(t(count === 1 ? 'passlist.deletedOne' : 'passlist.deletedMany', { count }));
 }
 
+async function deleteAll(): Promise<void> {
+  const count = state.stored.length;
+  if (count === 0) return;
+  const ok = await confirmDialog(
+    t('passlist.deleteAllTitle'),
+    t('passlist.deleteAllBody', { count }),
+    t('passlist.deleteAll'),
+  );
+  if (!ok) return;
+  await store.clear();
+  await refreshStored();
+  update({ selected: new Set() });
+  toast(t('passlist.deletedAll', { count }));
+}
+
 async function importFile(file: File): Promise<void> {
   try {
     const { passes } = unpackPasses(new Uint8Array(await file.arrayBuffer()));
@@ -191,6 +206,9 @@ export function renderPassList(): HTMLElement {
         el('button', { class: 'ghost', onclick: () => input.click() }, t('passlist.import')),
         el('button', { onclick: () => void createEmptyPass() }, t('passlist.newPass')),
         el('button', { class: 'primary', onclick: () => update({ view: 'generar' }) }, t('passlist.generate')),
+        el('button', {
+          class: 'danger', disabled: state.stored.length === 0, onclick: () => void deleteAll(),
+        }, t('passlist.deleteAll')),
       ),
       input,
     ),

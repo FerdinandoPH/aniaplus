@@ -284,6 +284,7 @@ export function renderGenerator(): HTMLElement {
       optionField(t('generator.item'), 'item', [
         { value: 'ninguno', label: t('generator.item.none') },
         { value: 'aleatorio', label: t('generator.item.random') },
+        { value: 'aleatorio-util', label: t('generator.item.usefulRandom') },
       ]),
       el('p', { class: 'small muted' }, t('generator.evHint')),
     ),

@@ -32,12 +32,156 @@ export type DamagingMode = 'uno' | 'dos';
 export type IvMode = 'perfectos' | 'aleatorios';
 export type EvMode = 'aleatorios' | 'equitativos';
 export type AbilityMode = 'legal' | 'aleatoria';
-export type ItemMode = 'ninguno' | 'aleatorio';
+export type ItemMode = 'ninguno' | 'aleatorio' | 'aleatorio-util';
 /** Cuánto sueño se le tolera a un equipo sorteado. */
 export type SleepMode = 'sin-restriccion' | 'poco-fiables' | 'ninguno';
 
 /** Los seis Pokémon de un pase: también el tope de legendarios que se puede pedir. */
 export const TEAM_SIZE = 6;
+
+/**
+ * Objetos con utilidad real en combate en la era Gen 4 / PBR, para el modo "aleatorio, pero
+ * útil": `heldItems` deja pasar cualquier objeto legal de equipar, incluyendo Poké Balls,
+ * pociones, correo, bayas curativas fuera de combate, etc., que nunca hacen nada en batalla.
+ * Se cruza con `heldItems` al definirse por si esa lista cambiara en el futuro.
+ */
+const USEFUL_HELD_ITEM_IDS: number[] = [
+  // Objetos de combate genéricos
+  213, // Polvo Brillo (Bright Powder)
+  214, // Hierba Blanca (White Herb)
+  217, // Garra Rápida (Quick Claw)
+  219, // Hierba Mental (Mental Herb)
+  220, // Cinta Elección (Choice Band)
+  221, // Roca del Rey (King's Rock)
+  228, // Bola de Humo (Smoke Ball)
+  230, // Cinta Aguante (Focus Band)
+  234, // Restos (Leftovers)
+  253, // Cascabel Concha (Shell Bell)
+  265, // Lupa (Wide Lens)
+  266, // Cinta Fuerte (Muscle Band)
+  267, // Gafas Especiales (Wise Glasses)
+  268, // Cinturón de Experto (Expert Belt)
+  269, // Refleluz (Light Clay)
+  270, // Vidasfera (Life Orb)
+  271, // Hierba Única (Power Herb)
+  272, // Toxisfera (Toxic Orb)
+  273, // Llamasfera (Flame Orb)
+  275, // Banda Aguante (Focus Sash)
+  277, // Metrónomo (Metronome)
+  278, // Bola Férrea (Iron Ball)
+  280, // Lazo Destino (Destiny Knot)
+  281, // Lodo Negro (Black Sludge)
+  287, // Pañuelo Elección (Choice Scarf)
+  296, // Raíz Grande (Big Root)
+  297, // Gafas Elección (Choice Specs)
+  // Orbes y objetos de especie
+  112, // Griseosfera (Griseous Orb)
+  135, // Diamansfera (Adamant Orb)
+  136, // Lustresfera (Lustrous Orb)
+  225, // Rocío Bondad (Soul Dew)
+  236, // Bola Luminosa (Light Ball)
+  257, // Polvo Metálico (Metal Powder)
+  258, // Hueso Grueso (Thick Club)
+  259, // Puerro (Leek)
+  // Tablas de tipo (las 16)
+  298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313,
+  // Potenciadores de tipo clásicos (+20%)
+  222, // Polvo Plata (Silver Powder)
+  237, // Arena Fina (Soft Sand)
+  238, // Piedra Dura (Hard Stone)
+  239, // Semilla Milagro (Miracle Seed)
+  240, // Gafas de Sol (Black Glasses)
+  241, // Cinturón Negro (Black Belt)
+  242, // Imán (Magnet)
+  243, // Agua Mística (Mystic Water)
+  244, // Pico Afilado (Sharp Beak)
+  245, // Flecha Venenosa (Poison Barb)
+  246, // Hielo Perpetuo (Never-Melt Ice)
+  247, // Hechizo (Spell Tag)
+  248, // Cuchara Torcida (Twisted Spoon)
+  249, // Carbón (Charcoal)
+  250, // Colmillo de Dragón (Dragon Fang)
+  251, // Pañuelo de Seda (Silk Scarf)
+  // Bayas curativas de estado, activas en combate
+  149, 150, 151, 152, 153, 154, // Zreza/Atania/Meloc/Safre/Perasi/Zanama (Cheri/Chesto/Pecha/Rawst/Aspear/Leppa)
+  155, // Aranja (Oran)
+  157, // Ziuela (Lum)
+  158, // Zidra (Sitrus)
+  // Bayas de resistencia de tipo (reducen daño supereficaz)
+  184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200,
+  // Bayas que se activan con HP bajo (potencian stat, prioridad, etc.)
+  201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212,
+];
+
+/** Pool para el modo "aleatorio, pero útil": intersección con lo legal de equipar en esta app. */
+export const usefulHeldItems: number[] = USEFUL_HELD_ITEM_IDS.filter((id) => heldItems.includes(id));
+
+/**
+ * Ataques con 100 o más de potencia base en Gen 4. Se deja fuera lo que solo llega a esa cifra en
+ * condiciones concretas (Retribución con máxima amistad, Estallido a PS llenos, Giro Bola contra
+ * un rival lento...): la potencia base fija es lo que hace que un movimiento sea de los fuertes
+ * "de serie", sin depender de que el resto del equipo o el azar acompañen.
+ */
+const POWERFUL_ATTACKS = [
+  25, 26, 38, 56, 59, 63, 87, 89, 120, 121, 126, 130, 136, 138, 143, 153, 177, 192, 221, 223, 224,
+  231, 238, 257, 264, 276, 308, 309, 315, 338, 344, 370, 387, 394, 407, 411, 413, 416, 434, 437,
+  438, 439, 441, 444, 449, 452, 457, 459, 460, 465, 467, 353,
+];
+
+/**
+ * Movimientos que suben mucho una estadística propia (normalmente dos rangos de golpe, o el
+ * máximo de un tirón como Tambor): la clase de movimiento que un equipo competitivo real usa
+ * para arrancar una barrida, no para ir tanteando poco a poco.
+ */
+const SHARP_STAT_BOOSTS = [14, 97, 107, 112, 133, 151, 187, 334, 347, 349, 367, 397, 417];
+
+/** Movimientos exclusivos, o casi, de un legendario o mítico concreto. */
+const LEGENDARY_SIGNATURE_MOVES = [177, 221, 296, 353, 449, 459, 460, 464, 465, 467];
+
+/**
+ * Movimientos de estado de primer nivel: Protección/Detección y compañía, pantallas, campos de
+ * entrada, estados alterados de calidad (Tóxico, Onda Trueno, Fuego Fatuo), apoyo de equipo
+ * (Relevo, Refuerzo, Canto Mortal...) y curación de la mitad de los PS o más.
+ */
+const PREMIUM_STATUS_MOVES = [
+  164, 182, 197, 203, 191, 390, 446, 113, 115, 219, 92, 86, 261, 226, 269, 227, 271, 262, 194, 195,
+  266, 270, 433, 215, 105, 156, 208, 234, 235, 236, 303, 456, 273,
+];
+
+/**
+ * Saco "chetado" para el 15% de Pokémon con peores estadísticas que se sortean con la peor
+ * suerte: ataques de los más fuertes del juego, subidas de estadística de las buenas, movimientos
+ * de firma de legendarios y estado de calidad. No hay datos de potencia ni de categoría en este
+ * proyecto —solo tipo y si un movimiento hace daño o no—, así que las cuatro listas de arriba son
+ * curadas a mano en vez de calculadas; se cruzan con `selectableMoves` por si acaso.
+ */
+export const cheatedMoves: number[] = [...new Set([
+  ...POWERFUL_ATTACKS,
+  ...SHARP_STAT_BOOSTS,
+  ...LEGENDARY_SIGNATURE_MOVES,
+  ...PREMIUM_STATUS_MOVES,
+])].filter((m) => selectableMoves.includes(m));
+
+/** Suma de las seis estadísticas base: el BST con el que se mide "las peores estadísticas". */
+function baseStatTotal(species: number): number {
+  return getPersonal(species).stats.reduce((total, stat) => total + stat, 0);
+}
+
+/**
+ * El 10% de especies con peor BST de un saco de especies, de menor a mayor.
+ *
+ * Es un percentil sobre el propio saco y no un umbral de BST fijo: así, si "solo últimas fases"
+ * está activo, el 10% se calcula sobre las últimas fases (que el enunciado pide excluir),
+ * y no sobre las 493 especies completas.
+ */
+function worstStatsSpecies(pool: readonly number[]): Set<number> {
+  const sorted = [...pool].sort((a, b) => baseStatTotal(a) - baseStatTotal(b));
+  const count = Math.max(1, Math.ceil(sorted.length * 0.1));
+  return new Set(sorted.slice(0, count));
+}
+
+export const worstStatsAllSpecies = worstStatsSpecies(allSpecies);
+export const worstStatsFinalForms = worstStatsSpecies(finalFormSpecies);
 
 export interface RandomOptions {
   moves: MoveMode;
@@ -215,6 +359,32 @@ function filterSleep(pool: readonly number[], sleep: SleepMode): readonly number
 }
 
 /**
+ * Autodestrucción y Explosión son el mismo movimiento con dos nombres (mismo daño, deja fuera de
+ * combate a quien lo usa): no tiene sentido que un mismo Pokémon lleve los dos a la vez.
+ */
+const SELF_DESTRUCT_MOVES = [120, 153];
+
+/**
+ * Si el saco ya tiene uno de los dos movimientos que se autoinfligen KO, quita al otro del saco
+ * que se pasa a `ensureDamaging`/`ensureSameType` (para que no lo puedan colar detrás) y, si el
+ * sorteo inicial coló los dos a la vez, sustituye el segundo por otro movimiento del saco restante.
+ */
+function excludeRedundantSelfDestruct(rng: Rng, chosen: number[], pool: readonly number[]): number[] {
+  const held = SELF_DESTRUCT_MOVES.find((m) => chosen.includes(m));
+  if (held === undefined) return pool as number[];
+
+  const other = SELF_DESTRUCT_MOVES.find((m) => m !== held)!;
+  const restricted = pool.filter((m) => m !== other);
+
+  const dupIndex = chosen.indexOf(other);
+  if (dupIndex !== -1) {
+    const replacement = restricted.filter((m) => !chosen.includes(m));
+    chosen[dupIndex] = replacement.length > 0 ? replacement[rng.int(replacement.length)]! : 0;
+  }
+  return restricted;
+}
+
+/**
  * Elige cuatro movimientos garantizando, si la especie lo requiere, el mínimo de ofensivos pedido.
  *
  * En el modo "legales" el movepool puede no tener ningún movimiento ofensivo (pasa con algunas
@@ -229,15 +399,19 @@ function pickMoves(
   damaging: DamagingMode,
   sameType: boolean,
   sleep: SleepMode,
+  cheated: boolean,
 ): number[] {
   if (mode === 'recomendados') {
     return getEncounterMoves(species, form, PBR_LEVEL);
   }
 
   const pool =
-    mode === 'legales'
-      ? [...getLegalMovepool(species, form, { level: PBR_LEVEL })]
-      : selectableMoves;
+    // El saco "chetado" solo tiene sentido con "todo vale": en "legales" reduciría el movepool
+    // real de la especie, y ahí ya hay garantías (como el mínimo de ataques) que no deben
+    // depender de cuántos movimientos fuertes le toquen en el saco reducido.
+    mode === 'todo-vale' && cheated ? cheatedMoves
+    : mode === 'legales' ? [...getLegalMovepool(species, form, { level: PBR_LEVEL })]
+    : selectableMoves;
 
   if (pool.length === 0) return getEncounterMoves(species, form, PBR_LEVEL);
 
@@ -248,13 +422,15 @@ function pickMoves(
   const chosen = rng.sample(allowed, 4);
   while (chosen.length < 4) chosen.push(0);
 
+  const movePool = excludeRedundantSelfDestruct(rng, chosen, allowed);
+
   if (needsDamagingMove(species)) {
-    ensureDamaging(rng, chosen, allowed, damaging === 'dos' ? 2 : 1);
+    ensureDamaging(rng, chosen, movePool, damaging === 'dos' ? 2 : 1);
   }
   // Después de los ataques, y no antes: al revés, `ensureDamaging` podría pisar el movimiento de
   // su tipo si resultara ser de estado.
   if (mode === 'todo-vale' && sameType) {
-    ensureSameType(rng, chosen, allowed, getPersonal(species, form).types);
+    ensureSameType(rng, chosen, movePool, getPersonal(species, form).types);
   }
   return chosen;
 }
@@ -264,6 +440,9 @@ export interface RandomPokemon extends PokemonDraft {
   gender: number;
   shiny: boolean;
 }
+
+/** Probabilidad de moveset "chetado" para un Pokémon del 10% con peores estadísticas. */
+const CHEATED_MOVES_CHANCE = 0.15;
 
 export function generatePokemon(rng: Rng, options: RandomOptions, species?: number): RandomPokemon {
   const chosen = species ?? rng.pick(options.onlyFinalForms ? finalFormSpecies : allSpecies);
@@ -275,13 +454,19 @@ export function generatePokemon(rng: Rng, options: RandomOptions, species?: numb
       ? rng.pick(info.abilities.filter((a) => a !== 0))
       : rng.range(1, 123);
 
+  const worstStats = options.onlyFinalForms ? worstStatsFinalForms : worstStatsAllSpecies;
+  const cheated = worstStats.has(chosen) && rng.chance(CHEATED_MOVES_CHANCE);
+
   return {
     species: chosen,
     form,
     level: PBR_LEVEL,
-    moves: pickMoves(rng, chosen, form, options.moves, options.damaging, options.sameTypeMove, options.sleep),
+    moves: pickMoves(rng, chosen, form, options.moves, options.damaging, options.sameTypeMove, options.sleep, cheated),
     ability: ability ?? info.abilities[0]!,
-    heldItem: options.item === 'aleatorio' ? rng.pick(heldItems) : 0,
+    heldItem:
+      options.item === 'aleatorio' ? rng.pick(heldItems)
+      : options.item === 'aleatorio-util' ? rng.pick(usefulHeldItems)
+      : 0,
     evs: options.evs === 'equitativos' ? evenEvs() : randomEvs(rng),
     ivs: randomIvs(rng, options.ivs),
     nature: rng.int(25),

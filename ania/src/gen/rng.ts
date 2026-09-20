@@ -55,6 +55,11 @@ export class Rng {
     return (this.next() & 1) === 1;
   }
 
+  /** `true` con la probabilidad pedida, de 0 (nunca) a 1 (siempre). */
+  chance(probability: number): boolean {
+    return this.next() / 0x100000000 < probability;
+  }
+
   /** Elemento al azar. Lanza si la lista está vacía, porque eso siempre es un error de lógica. */
   pick<T>(list: readonly T[]): T {
     if (list.length === 0) throw new Error('No se puede elegir de una lista vacía');

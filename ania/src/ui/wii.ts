@@ -491,10 +491,17 @@ export function renderWii(): HTMLElement {
   const blocked = chosen.length === 0 || missingSlots > 0;
   // Solo se puede borrar lo que hay: de las ranuras marcadas, las que tienen un pase dentro.
   const markedFilled = targets.filter((i) => !save.getPass(i).isEmpty);
+  const emptySlots = customIndexes.filter((i) => save.getPass(i).isEmpty);
+  const fillable = Math.min(chosen.length, emptySlots.length);
   container.append(
     el('section', { class: 'card' },
       el('h2', {}, t('wii.actions')),
       el('div', { class: 'row' },
+        el('button', {
+          class: 'ghost',
+          disabled: chosen.length === 0 || emptySlots.length === 0,
+          onclick: () => { targets = emptySlots.slice(0, chosen.length); update({}); },
+        }, t('wii.fillEmptySlots', { n: fillable || '' })),
         el('button', {
           disabled: targets.length === 0,
           onclick: () => void importFromSave(save, targets),
