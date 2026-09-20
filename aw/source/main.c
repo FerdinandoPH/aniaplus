@@ -35,7 +35,7 @@
 #include "screen.h"
 #include "text.h"
 
-#define AW_VERSION "0.1.2"
+#define AW_VERSION "0.1.3"
 /* Raiz de los ficheros de la web en la SD. */
 #define WEB_ROOT "sd:/apps/aniaplus/web"
 
