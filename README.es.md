@@ -23,7 +23,7 @@ en ningún servidor. Tiene tres secciones:
 - **Pases** — la biblioteca. Toca un pase para editarlo; mantén pulsado para seleccionar varios y
   exportarlos, borrarlos o transferirlos a la Wii.
 - **Generar** — pases al azar, con bastantes opciones: cuántos, nivel, legalidad de los
-  movimientos, solo formas finales, motes…
+  movimientos, solo formas finales, equipos equilibrados, motes…
 - **Wii** — aquí se carga un guardado de PBR, ya sea desde un fichero (Dolphin) o desde la consola
   con el asistente. Con él cargado se ven sus pases, se importan a la biblioteca, se sobrescriben
   con los que tengas seleccionados, y se pueden desbloquear todas las ranuras y los coliseos. Al
@@ -93,7 +93,7 @@ pruebas de `ania/tests/` van contra guardados reales de las tres regiones.
 cd ania
 npm install
 npm run dev -- --host        # accesible desde otro dispositivo de la misma red
-npm test                     # 214 pruebas
+npm test                     # 248 pruebas
 npm run build                # ficheros estáticos en dist/
 ```
 
@@ -228,11 +228,12 @@ ania/
   src/data/pkhex/   datos de Gen 4 derivados de PKHeX (generados)  ← ver su README
   public/pkhex/     hojas de sprites derivadas de PKHeX (generadas)
   src/core/         el guardado: cifrado, checksums, pases, BK4    ← lo delicado
+  src/data/showdown/ potencia y precisión de los movimientos, de Pokémon Showdown (generado)
   src/gen/          legalidad, movimientos recomendados, generación aleatoria
   src/ui/           interfaz, primero para móvil
   src/storage/      almacén local y formato .aniapass
   src/transport/    fichero y red, tras una interfaz común
-  tests/            214 pruebas, sobre guardados reales de las tres regiones
+  tests/            248 pruebas, sobre guardados reales de las tres regiones
 aw/
   source/           homebrew: NAND (ISFS), servidor HTTP y textos en cinco idiomas
   tests/            el parseo HTTP y las traducciones, compilados de forma nativa

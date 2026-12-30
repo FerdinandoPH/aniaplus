@@ -12,6 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "extract": "tsx tools/extract-pkhex-data.ts",
+    "extract:showdown": "tsx tools/extract-showdown-moves.ts",
+    "balance": "tsx tools/measure-balance.ts",
     "sprites": "tsx tools/extract-sprites.ts"
   },
   "devDependencies": {

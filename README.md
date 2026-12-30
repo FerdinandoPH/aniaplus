@@ -23,7 +23,7 @@ server. There are three sections:
 - **Passes** — your library. Tap a pass to edit it; long-press to select several and export, delete
   or transfer them to the Wii.
 - **Generate** — random passes, with plenty of options: how many, level, move legality, fully
-  evolved only, nicknames…
+  evolved only, balanced teams, nicknames…
 - **Wii** — where a PBR save file is loaded, either from a file (Dolphin) or from the console via
   the assistant. With one loaded you can browse its passes, import them into your library, overwrite
   them with the ones you selected, and unlock every pass slot and colosseum. When you're done, you
@@ -93,7 +93,7 @@ The tests in `ania/tests/` run against real saves from all three regions.
 cd ania
 npm install
 npm run dev -- --host        # reachable from another device on the same network
-npm test                     # 214 tests
+npm test                     # 248 tests
 npm run build                # static files in dist/
 ```
 
@@ -230,11 +230,12 @@ ania/
   src/data/pkhex/   Gen 4 data derived from PKHeX (generated)  ← see its README
   public/pkhex/     sprite sheets derived from PKHeX (generated)
   src/core/         the save: encryption, checksums, passes, BK4  ← the delicate part
+  src/data/showdown/ Gen 4 move power and accuracy, from Pokémon Showdown (generated)
   src/gen/          legality, recommended moves, random generation
   src/ui/           interface, mobile first
   src/storage/      local library and the .aniapass format
   src/transport/    file and network, behind a common interface
-  tests/            214 tests, against real saves from all three regions
+  tests/            248 tests, against real saves from all three regions
 aw/
   source/           homebrew: NAND (ISFS), HTTP server and strings in five languages
   tests/            HTTP parsing and translations, compiled natively

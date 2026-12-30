@@ -7,7 +7,7 @@ ANIA+ is [GPLv3](LICENSE), with one exception: the Wii assistant in `aw/` is
 
 <https://github.com/kwsch/PKHeX>
 
-Every Gen 4 data file ANIA+ ships is extracted from PKHeX, and the Pokémon sprites are its box
+Almost every Gen 4 data file ANIA+ ships is extracted from PKHeX (the exception is below), and the Pokémon sprites are its box
 sprites. None of it is transcribed by hand; `ania/tools/extract-pkhex-data.ts` and
 `ania/tools/extract-sprites.ts` generate it, and it all lands in two folders, each with its own
 README:
@@ -17,6 +17,14 @@ README:
 - `ania/public/pkhex/` — the two sprite sheets.
 
 PKHeX is GPLv3, so the work derived from it is too, and so is ANIA+ as a whole.
+
+## Pokémon Showdown — MIT
+
+<https://github.com/smogon/pokemon-showdown>
+
+`ania/src/data/showdown/movestats.json` — power, accuracy and category of the Gen 4 moves — is
+extracted from it by `ania/tools/extract-showdown-moves.ts`. The licence text travels in that
+folder's README.
 
 ## libruntimeiospatch — GPLv2
 

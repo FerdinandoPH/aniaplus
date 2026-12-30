@@ -1142,3 +1142,42 @@ describeSaves('idioma del contenido que se genera', () => {
     expect(pk.language).toBe(bk4FromLang('ja'));
   });
 });
+
+describe('comparar dos pases', () => {
+  const compareButton = (): HTMLButtonElement | undefined =>
+    [...renderPassList().querySelectorAll('button')].find((b) => b.textContent === 'Comparar');
+
+  test('solo se ofrece con dos seleccionados, y enseña el resultado sin tocar los pases', async () => {
+    const entries = ['UNO', 'DOS', 'TRES'].map((n) => makeEntry(samplePass(n)));
+    for (const entry of entries) await persist(entry);
+    const before = entries.map((e) => [...e.data]);
+
+    update({ selected: new Set([entries[0]!.id]) });
+    expect(compareButton()).toBeUndefined();
+    update({ selected: new Set(entries.map((e) => e.id)) });
+    expect(compareButton()).toBeUndefined();
+
+    update({ selected: new Set([entries[0]!.id, entries[1]!.id]) });
+    compareButton()!.click();
+    const text = document.querySelector('dialog.compare')!.textContent ?? '';
+    // El mismo equipo en los dos lados.
+    expect(text).toContain('Igualados');
+    expect(text).toContain('UNO');
+    expect(text).toContain('DOS');
+    expect(entries.map((e) => [...e.data])).toEqual(before);
+    update({ selected: new Set() });
+  });
+
+  test('de un pase secreto no se dice qué Pokémon lleva', async () => {
+    const entries = ['UNO', 'DOS'].map((n) => makeEntry(samplePass(n), { secret: true }));
+    for (const entry of entries) await persist(entry);
+    update({ selected: new Set(entries.map((e) => e.id)) });
+    compareButton()!.click();
+    const text = document.querySelector('dialog.compare')!.textContent ?? '';
+    for (const pk of new BattlePass(entries[0]!.data).pokemon) {
+      expect(text).not.toContain(speciesNames[pk.species]!);
+    }
+    expect(text).toContain('?');
+    update({ selected: new Set() });
+  });
+});

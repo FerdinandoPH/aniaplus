@@ -22,6 +22,8 @@ import {
   specialSpecies,
   unreliableSleepMoves,
 } from '../data/index.ts';
+import { battleScore } from './balance.ts';
+import { compareTeams } from './battle.ts';
 import { getEncounterMoves, getLegalMovepool } from './learn.ts';
 import { Rng } from './rng.ts';
 import { EV_SINGLE_MAX, EV_TOTAL_MAX, type PokemonDraft } from './validate.ts';
@@ -35,6 +37,9 @@ export type AbilityMode = 'legal' | 'aleatoria';
 export type ItemMode = 'ninguno' | 'aleatorio' | 'aleatorio-util';
 /** Cuánto sueño se le tolera a un equipo sorteado. */
 export type SleepMode = 'sin-restriccion' | 'poco-fiables' | 'ninguno';
+
+/** Qué se iguala: nada, cada Pokémon por su cuenta, o además los pases de dos en dos. */
+export type BalanceMode = 'ninguno' | 'pokemon' | 'parejas';
 
 /** Los seis Pokémon de un pase: también el tope de legendarios que se puede pedir. */
 export const TEAM_SIZE = 6;
@@ -229,6 +234,15 @@ export interface RandomOptions {
    * intermedia solo es un equipo peor.
    */
   onlyFinalForms: boolean;
+  /**
+   * Con `pokemon` se reparten los movimientos según quién los lleva, para que ninguno barra él
+   * solo: a los fuertes les tocan conjuntos más modestos y a los flojos mejores. No quita nada del
+   * saco. Con los movimientos recomendados, que son fijos, solo puede cambiar especies.
+   *
+   * `parejas` añade que el pase 1 quede igualado con el 2, el 3 con el 4, etc. No hay un modo de
+   * solo parejas porque no evita los barridos: iguala quién gana, pero no que lo decida uno solo.
+   */
+  balance: BalanceMode;
   /** Oculta el contenido hasta que se transfiera a la Wii. */
   secret: boolean;
   /**
@@ -253,6 +267,7 @@ export const DEFAULT_OPTIONS: RandomOptions = {
   minLegendaries: 0,
   maxLegendaries: TEAM_SIZE,
   onlyFinalForms: false,
+  balance: 'ninguno',
   secret: false,
   chaosName: false,
   chaosNameText: '',
@@ -457,11 +472,14 @@ export function generatePokemon(rng: Rng, options: RandomOptions, species?: numb
   const worstStats = options.onlyFinalForms ? worstStatsFinalForms : worstStatsAllSpecies;
   const cheated = worstStats.has(chosen) && rng.chance(CHEATED_MOVES_CHANCE);
 
-  return {
+  const drawMoves = (): number[] =>
+    pickMoves(rng, chosen, form, options.moves, options.damaging, options.sameTypeMove, options.sleep, cheated);
+
+  const pokemon: RandomPokemon = {
     species: chosen,
     form,
     level: PBR_LEVEL,
-    moves: pickMoves(rng, chosen, form, options.moves, options.damaging, options.sameTypeMove, options.sleep, cheated),
+    moves: drawMoves(),
     ability: ability ?? info.abilities[0]!,
     heldItem:
       options.item === 'aleatorio' ? rng.pick(heldItems)
@@ -473,6 +491,55 @@ export function generatePokemon(rng: Rng, options: RandomOptions, species?: numb
     gender: 0,
     shiny: false,
   };
+  if (options.balance !== 'ninguno' && options.moves !== 'recomendados') balanceMoves(pokemon, drawMoves);
+  return pokemon;
+}
+
+/** Notas (ver `battleScore`) entre las que se busca que caiga cada Pokémon y la media del pase. */
+const POKEMON_BAND = [-0.7, -0.2] as const;
+const TEAM_BAND = [-0.6, -0.35] as const;
+const MOVE_ATTEMPTS = 40;
+const TEAM_ATTEMPTS = 12;
+
+const distanceTo = ([low, high]: readonly [number, number], score: number): number =>
+  Math.max(low - score, score - high, 0);
+
+/**
+ * Vuelve a sortear los movimientos hasta que el conjunto entre en la franja, o se queda con el que
+ * más se acerque: un Dialga nunca será corriente, pero puede llevar algo que no lo haga imparable.
+ */
+function balanceMoves(pokemon: RandomPokemon, drawMoves: () => number[]): void {
+  let best = pokemon.moves;
+  let bestDistance = distanceTo(POKEMON_BAND, battleScore(pokemon));
+  for (let i = 0; i < MOVE_ATTEMPTS && bestDistance > 0; i++) {
+    const moves = drawMoves();
+    const distance = distanceTo(POKEMON_BAND, battleScore({ ...pokemon, moves }));
+    if (distance < bestDistance) { best = moves; bestDistance = distance; }
+  }
+  pokemon.moves = best;
+}
+
+/**
+ * Acerca el pase entero a la franja común cambiando al Pokémon que más tira de él. El sustituto es
+ * legendario solo si lo era el que se va, así que el rango de legendarios pedido se respeta.
+ */
+function balanceTeam(rng: Rng, team: RandomPokemon[], options: RandomOptions, pool: readonly number[]): void {
+  const mean = (list: readonly RandomPokemon[]): number =>
+    list.reduce((sum, pk) => sum + battleScore(pk), 0) / list.length;
+
+  let current = distanceTo(TEAM_BAND, mean(team));
+  for (let i = 0; i < TEAM_ATTEMPTS && current > 0; i++) {
+    const scores = team.map(battleScore);
+    const tooStrong = mean(team) > TEAM_BAND[1];
+    const index = scores.indexOf(tooStrong ? Math.max(...scores) : Math.min(...scores));
+    const special = isSpecial(team[index]!.species);
+    const candidates = pool.filter((s) => isSpecial(s) === special && !team.some((pk) => pk.species === s));
+    if (candidates.length === 0) return;
+    const changed = [...team];
+    changed[index] = generatePokemon(rng, options, rng.pick(candidates));
+    const distance = distanceTo(TEAM_BAND, mean(changed));
+    if (distance < current) { team[index] = changed[index]!; current = distance; }
+  }
 }
 
 export interface RandomPass {
@@ -514,16 +581,49 @@ export function generatePass(rng: Rng, options: RandomOptions = DEFAULT_OPTIONS)
     if (isSpecial(candidate)) placed++;
   }
 
+  const pokemon = rng.shuffle(species).map((s) => generatePokemon(rng, options, s));
+  if (options.balance !== 'ninguno') balanceTeam(rng, pokemon, options, pool);
+
   return {
-    pokemon: rng.shuffle(species).map((s) => generatePokemon(rng, options, s)),
+    pokemon,
     secret: options.secret,
   };
 }
 
+/** Victorias del primer pase entre las que una pareja se da por igualada. */
+const FAIR_RANGE = [0.4, 0.6] as const;
+const PAIR_ATTEMPTS = 12;
+const PAIR_BATTLES = 60;
+
+/** Un rival igualado para un pase, o el que más se acerque de los que se prueban. */
+function generateRival(rng: Rng, options: RandomOptions, pass: RandomPass): RandomPass {
+  let best: RandomPass | undefined;
+  let bestDistance = Infinity;
+  for (let i = 0; i < PAIR_ATTEMPTS && bestDistance > 0; i++) {
+    const rival = generatePass(rng, options);
+    const { winRate } = compareTeams(pass.pokemon, rival.pokemon, PAIR_BATTLES, rng.next());
+    const distance = distanceTo(FAIR_RANGE, winRate);
+    if (distance < bestDistance) { best = rival; bestDistance = distance; }
+  }
+  return best!;
+}
+
+/** Pases de un lote uno a uno, para que la interfaz pueda respirar entre ellos. */
+export function* passSequence(rng: Rng, count: number, options: RandomOptions): Generator<RandomPass> {
+  let previous: RandomPass | undefined;
+  for (let i = 0; i < count; i++) {
+    const pass: RandomPass = options.balance === 'parejas' && previous !== undefined
+      ? generateRival(rng, options, previous)
+      : generatePass(rng, options);
+    // Los pares cierran pareja; con un número impar, el último se queda sin rival.
+    previous = i % 2 === 0 ? pass : undefined;
+    yield pass;
+  }
+}
+
 /** Lote de N pases a partir de una sola semilla, para poder reproducirlo entero. */
 export function generatePasses(count: number, options: RandomOptions = DEFAULT_OPTIONS, seed?: number): RandomPass[] {
-  const rng = new Rng(seed);
-  return Array.from({ length: count }, () => generatePass(rng, options));
+  return [...passSequence(new Rng(seed), count, options)];
 }
 
 /** Resumen legible de un equipo, para depurar y para la vista previa. */

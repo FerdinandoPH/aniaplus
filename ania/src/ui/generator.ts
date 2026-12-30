@@ -4,7 +4,7 @@
 import { BattlePass, TRAINER_MODELS } from '../core/pass.ts';
 import { speciesNames } from '../data/index.ts';
 import { buildBK4 } from '../gen/build.ts';
-import { DEFAULT_OPTIONS, generatePass, type RandomOptions, TEAM_SIZE } from '../gen/random.ts';
+import { DEFAULT_OPTIONS, generatePass, passSequence, type RandomOptions, TEAM_SIZE } from '../gen/random.ts';
 import { Rng } from '../gen/rng.ts';
 import { randomWord } from '../gen/words.ts';
 import { MAX_STORED_PASSES } from '../storage/db.ts';
@@ -82,8 +82,11 @@ async function generate(): Promise<void> {
   }
 
   let saved = 0;
+  const passes = passSequence(rng, toMake, options);
   for (let i = 0; i < toMake; i++) {
-    const generated = generatePass(rng, options);
+    // Equilibrar por parejas tarda: se cede el hilo para que la página no se quede congelada.
+    if (options.balance === 'parejas') await new Promise((resolve) => setTimeout(resolve, 0));
+    const generated = passes.next().value as ReturnType<typeof generatePass>;
     const entry = makeEntry(
       toPassBytes(rng, generated, passName(trainerName, i, toMake), chaos),
       { secret: options.secret },
@@ -296,6 +299,11 @@ export function renderGenerator(): HTMLElement {
         { key: 'maxLegendaries', label: t('generator.legendaries.max') },
       ], TEAM_SIZE, t('generator.legendaries.hint')),
       toggle(t('generator.onlyFinalForms'), 'onlyFinalForms', t('generator.onlyFinalForms.hint')),
+      optionField(t('generator.balance'), 'balance', [
+        { value: 'ninguno', label: t('generator.balance.none') },
+        { value: 'pokemon', label: t('generator.balance.pokemon') },
+        { value: 'parejas', label: t('generator.balance.pairs') },
+      ], t(`generator.balance.hint.${options.balance}`)),
       toggle(t('generator.secret'), 'secret', t('generator.secret.hint')),
       toggle(t('generator.chaosName'), 'chaosName', t('generator.chaosName.hint')),
       options.chaosName

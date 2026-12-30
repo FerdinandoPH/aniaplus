@@ -4,6 +4,8 @@
  */
 import { BattlePass } from '../core/pass.ts';
 import { speciesNames } from '../data/index.ts';
+import { compareTeams, realisticWinRate, type Threat } from '../gen/battle.ts';
+import type { PokemonDraft } from '../gen/validate.ts';
 import { packPasses, suggestFileName } from '../storage/passfile.ts';
 import { unpackPasses } from '../storage/passfile.ts';
 import { confirmDialog, el, toast } from './dom.ts';
@@ -141,6 +143,57 @@ async function exportSelected(): Promise<void> {
   toast(t(chosen.length === 1 ? 'passlist.exportedOne' : 'passlist.exportedMany', { count: chosen.length }));
 }
 
+/** Copia plana del equipo: `BK4` relee los bytes en cada acceso y el simulador hace miles. */
+function draftsOf(entry: StoredPass): PokemonDraft[] {
+  return passOf(entry).pokemon.map(({ species, form, nature, moves, ability, heldItem, evs, ivs }) =>
+    ({ species, form, nature, moves, ability, heldItem, evs, ivs }));
+}
+
+/** Enfrenta los dos pases seleccionados y enseña lo igualados que están. No los modifica. */
+function compareSelected(): void {
+  const pair = state.stored.filter((p) => state.selected.has(p.id));
+  const [a, b] = pair;
+  if (pair.length !== 2 || a === undefined || b === undefined) return;
+  const teams = [draftsOf(a), draftsOf(b)] as const;
+  if (teams[0].length === 0 || teams[1].length === 0) {
+    toast(t('passlist.compare.empty'), 'error');
+    return;
+  }
+
+  const { winRate, threats } = compareTeams(teams[0], teams[1]);
+  const first = Math.round(realisticWinRate(winRate) * 100);
+  const gap = Math.abs(first - 50);
+  const verdict = gap <= 10 ? 'even' : gap <= 25 ? 'uneven' : 'lopsided';
+
+  const side = (entry: StoredPass, team: readonly PokemonDraft[], percent: number, threat: Threat): HTMLElement => {
+    const kos = threat.kos.toLocaleString(currentLang(), { maximumFractionDigits: 1 });
+    // De un pase secreto no se dice a quién lleva: es justo lo que el modo oculta.
+    const name = entry.secret ? '?' : speciesNames(currentLang())[team[threat.index]!.species] ?? '?';
+    return el('div', { class: 'field' },
+      el('div', { class: 'row' },
+        el('strong', {}, entry.name),
+        el('span', { style: 'flex:1' }),
+        el('strong', {}, `${percent} %`),
+      ),
+      el('p', { class: 'small muted', style: 'margin:4px 0 0' }, t('passlist.compare.threat', { name, kos })),
+    );
+  };
+
+  const dialog = el('dialog', { class: 'dialog compare' },
+    el('h2', {}, t(`passlist.compare.${verdict}`)),
+    el('p', { class: 'small muted' }, t('passlist.compare.wins')),
+    side(a, teams[0], first, threats[0]),
+    side(b, teams[1], 100 - first, threats[1]),
+    el('p', { class: 'small muted' }, t('passlist.compare.note')),
+    el('div', { class: 'row end' },
+      el('button', { class: 'primary', onclick: () => dialog.close() }, t('dom.accept')),
+    ),
+  );
+  dialog.addEventListener('close', () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 async function deleteSelected(): Promise<void> {
   const count = state.selected.size;
   const ok = await confirmDialog(
@@ -246,6 +299,9 @@ export function renderPassList(): HTMLElement {
       el('div', { class: 'action-bar' },
         el('button', { class: 'ghost', onclick: () => update({ selected: new Set() }) },
           t('passlist.nSelected', { count: state.selected.size })),
+        state.selected.size === 2
+          ? el('button', { onclick: compareSelected }, t('passlist.compare'))
+          : null,
         el('button', { onclick: () => void exportSelected() }, t('passlist.export')),
         el('button', { class: 'danger', onclick: () => void deleteSelected() }, t('passlist.delete')),
       ),

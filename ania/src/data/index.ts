@@ -53,6 +53,7 @@ import personalJson from './pkhex/personal.json' with { type: 'json' };
 import specialTutorsJson from './pkhex/special-tutors.json' with { type: 'json' };
 import statusMovesJson from './pkhex/statusmoves.json' with { type: 'json' };
 import tutorsJson from './pkhex/tutors.json' with { type: 'json' };
+import moveStatsJson from './showdown/movestats.json' with { type: 'json' };
 
 export const MAX_SPECIES = 493;
 export const MAX_MOVE = 467;
@@ -135,6 +136,21 @@ export const machines = machinesJson as { tm: number[]; hm: number[] };
 export const movePP = movePpJson as number[];
 export const moveTypes = moveTypesJson as number[];
 export const heldItems = heldItemsJson as number[];
+
+/** Potencia, precisión y demás de cada movimiento. Viene de Pokémon Showdown, no de PKHeX. */
+export interface MoveStats {
+  power: number;
+  accuracy: number;
+  category: 'physical' | 'special' | 'status';
+  priority?: number;
+  hits?: number;
+  spread?: 'foes' | 'all';
+  recharge?: boolean;
+  charge?: boolean;
+  selfDestruct?: boolean;
+  selfDrop?: boolean;
+}
+export const moveStats = moveStatsJson as (MoveStats | null)[];
 export const specialTutors = specialTutorsJson as {
   blastBurn: number[];
   hydroCannon: number[];
