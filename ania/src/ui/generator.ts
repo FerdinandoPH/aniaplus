@@ -4,20 +4,32 @@
 import { BattlePass, TRAINER_MODELS } from '../core/pass.ts';
 import { speciesNames } from '../data/index.ts';
 import { buildBK4 } from '../gen/build.ts';
-import { DEFAULT_OPTIONS, generatePass, passSequence, type RandomOptions, TEAM_SIZE } from '../gen/random.ts';
+import { generatePass, passSequence, type RandomOptions, TEAM_SIZE } from '../gen/random.ts';
 import { Rng } from '../gen/rng.ts';
 import { randomWord } from '../gen/words.ts';
 import { MAX_STORED_PASSES } from '../storage/db.ts';
+import {
+  loadGeneratorSettings, MAX_COUNT, MAX_NAME_LENGTH, saveGeneratorSettings,
+} from '../storage/generatorsettings.ts';
 import { el, select, toast } from './dom.ts';
 import { t } from './i18n.ts';
 import { sprite } from './sprite.ts';
 import { contentLang, currentLang, makeEntry, persist, state, update } from './state.ts';
 
-/** Opciones vivas mientras el usuario trastea con el formulario. */
-let options: RandomOptions = { ...DEFAULT_OPTIONS };
-let count = 1;
+/** Opciones vivas mientras el usuario trastea con el formulario; arrancan con las de la última vez. */
+let { options, count, trainerName } = loadGeneratorSettings();
 let seedText = '';
-let trainerName = 'ANIA+';
+
+/** Guarda el formulario tal como está, para la próxima sesión. */
+function remember(): void {
+  saveGeneratorSettings({ options, count, trainerName });
+}
+
+/** Cambia opciones y las recuerda. No repinta: eso lo decide cada campo. */
+function setOptions(changes: Partial<RandomOptions>): void {
+  options = { ...options, ...changes };
+  remember();
+}
 
 /** Convierte un pase generado en los 0x6EC bytes nativos. */
 function toPassBytes(
@@ -120,7 +132,7 @@ function optionField<K extends keyof RandomOptions>(
   return el('div', { class: 'field' },
     el('label', {}, label),
     select(choices, String(options[key]), (value) => {
-      options = { ...options, [key]: value } as RandomOptions;
+      setOptions({ [key]: value } as Partial<RandomOptions>);
       update({});
     }),
     hint ? el('p', { class: 'small muted', style: 'margin:4px 0 0' }, hint) : null,
@@ -148,11 +160,10 @@ function rangeField(
   const setter = (key: NumberOption, other: NumberOption, keepAbove: boolean) => (value: string) => {
     const picked = Number(value);
     const paired = options[other];
-    options = {
-      ...options,
+    setOptions({
       [key]: picked,
       [other]: keepAbove ? Math.max(paired, picked) : Math.min(paired, picked),
-    };
+    });
     update({});
   };
   return el('div', { class: 'field' },
@@ -180,7 +191,7 @@ function toggle(label: string, key: BooleanOption, hint: string): HTMLElement {
       el('input', {
         type: 'checkbox', checked: options[key], style: 'width:auto;min-height:auto',
         onchange: (event) => {
-          options = { ...options, [key]: (event.target as HTMLInputElement).checked };
+          setOptions({ [key]: (event.target as HTMLInputElement).checked });
           update({});
         },
       }),
@@ -209,9 +220,10 @@ export function renderGenerator(): HTMLElement {
         el('div', { class: 'field' },
           el('label', {}, t('generator.passCount')),
           el('input', {
-            type: 'number', min: 1, max: 100, value: count,
+            type: 'number', min: 1, max: MAX_COUNT, value: count,
             oninput: (event) => {
               count = Math.max(1, Number((event.target as HTMLInputElement).value) || 1);
+              remember();
               namePreview.textContent = previewText();
               generateLabel.textContent = generateButtonText();
             },
@@ -220,10 +232,10 @@ export function renderGenerator(): HTMLElement {
         el('div', { class: 'field' },
           el('label', {}, t('generator.trainerName')),
           el('input', {
-            // 10 caracteres útiles en el juego, más los 3 del marcador {n}.
-            value: trainerName, maxlength: 13,
+            value: trainerName, maxlength: MAX_NAME_LENGTH,
             oninput: (event) => {
               trainerName = (event.target as HTMLInputElement).value;
+              remember();
               namePreview.textContent = previewText();
             },
           }),
@@ -312,7 +324,7 @@ export function renderGenerator(): HTMLElement {
             el('input', {
               value: options.chaosNameText, maxlength: 10, placeholder: t('generator.chaosNameText.placeholder'),
               oninput: (event) => {
-                options = { ...options, chaosNameText: (event.target as HTMLInputElement).value };
+                setOptions({ chaosNameText: (event.target as HTMLInputElement).value });
               },
             }),
             el('p', { class: 'small muted', style: 'margin:4px 0 0' }, t('generator.chaosNameText.hint')),
